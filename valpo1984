@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Valparaíso 1984 — Mint</title>
+  <script src="https://unpkg.com/@solana/web3.js@1.91.8/lib/index.iife.min.js"></script>
+  <!-- Cargamos Metaplex solo cuando sea necesario -->
+  <style>
+    body { font-family: monospace; background: #000; color: #0f0; padding: 20px; margin: 0; }
+    h1 { text-align: center; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; margin-top: 20px; }
+    .nft { border: 1px solid #0a0; border-radius: 6px; padding: 6px; cursor: pointer; background: #020; }
+    .nft:hover { background: #030; }
+    .nft img { width: 100%; height: 120px; object-fit: cover; display: block; }
+    .nft .num { font-size: 12px; text-align: center; }
+    .preview { margin-top: 30px; padding: 15px; background: #020; border: 1px solid #0a0; display: none; }
+    button { padding: 10px 20px; font-size: 16px; background: #0a0; color: #0f0; border: 1px solid #0f0; cursor: pointer; margin-top: 10px; }
+    button:hover { background: #0f0; color: #000; }
+    .log { margin-top: 20px; background: #010; padding: 10px; font-size: 14px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Valparaíso 1984 — Blanco de Inmersión</h1>
+  <div class="grid" id="grid"></div>
+
+  <div class="preview" id="preview">
+    <div id="preview-content"></div>
+    <button id="mint-btn">Mintear este NFT</button>
+  </div>
+
+  <div class="log" id="log"></div>
+
+  <script>
+    const CID_IMAGES = 'bafybeigsjqyaqccxij3a2d65havi3xcxht7xxtro562bpiy7bhn2iyqd6q';
+    const CID_METADATA = 'bafybeihlydomguij3a5kuj7c7bwmcrenuci3x4tw252jcg27kjgl5k35b4';
+    const RPC = 'https://api.mainnet-beta.solana.com';
+
+    const PRICES = {
+      1:2.05,2:1.45,3:1.45,4:1.35,5:2.05,6:1.35,7:1.35,8:1.95,9:1.45,10:2.05,
+      11:2.05,12:1.35,13:2.05,14:1.35,15:2.05,16:1.45,17:1.35,18:2.05,19:2.05,20:2.05,
+      21:1.35,22:2.05,23:1.35,24:1.35,25:1.55,26:1.45,27:1.35,28:2.05,29:1.45,30:1.35,
+      31:1.35,32:1.35,33:1.45,34:1.35,35:1.45,36:1.45,37:1.35,38:1.35,39:1.35,40:1.35
+    };
+
+    const log = msg => document.getElementById('log').innerText += msg + '\n';
+    let selectedNftId = null;
+
+    // Renderizar cuadrícula INMEDIATAMENTE (sin esperar a Metaplex)
+    function renderGrid() {
+      const grid = document.getElementById('grid');
+      for (let i = 1; i <= 40; i++) {
+        const div = document.createElement('div');
+        div.className = 'nft';
+        div.innerHTML = `
+          <img src="https://ipfs.io/ipfs/${CID_IMAGES}/images/${i}.png?cache=${i}" loading="lazy" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%22120%22><rect width=%22100%25%22 height=%22100%25%22 fill=%22%23222%22/><text x=%2250%25%22 y=%2250%25%22 fill=%22%23555%22 font-size=%2210%22 text-anchor=%22middle%22 dy=%22.3em%22>${i}</text></svg>'" />
+          <div class="num">#${i} (${PRICES[i]} SOL)</div>
+        `;
+        div.onclick = () => showPreview(i);
+        grid.appendChild(div);
+      }
+    }
+
+    async function showPreview(i) {
+      const url = `https://cloudflare-ipfs.com/ipfs/${CID_METADATA}/${i}.json`;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const meta = await res.json();
+        selectedNftId = i;
+        document.getElementById('preview-content').innerHTML = `
+          <h3>${meta.name}</h3>
+          <p><strong>Precio conceptual:</strong> ${PRICES[i]} SOL</p>
+          <p>${meta.description}</p>
+        `;
+        document.getElementById('preview').style.display = 'block';
+      } catch (e) {
+        log(`❌ Error cargando metadato ${i}: ${e.message}`);
+      }
+    }
+
+    document.getElementById('mint-btn').onclick = async () => {
+      if (!selectedNftId) return;
+      if (!window.solana?.isPhantom) {
+        alert('Instala Phantom Wallet');
+        return;
+      }
+
+      // Cargar Metaplex SOLO al mintear
+      if (typeof MetaplexJs === 'undefined') {
+        log('⏳ Cargando Metaplex...');
+        await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = 'https://unpkg.com/@metaplex-foundation/js@0.18.1/lib/umd/index.min.js';
+          script.onload = resolve;
+          script.onerror = () => reject(new Error('Falló carga de Metaplex'));
+          document.head.appendChild(script);
+        });
+      }
+
+      try {
+        await window.solana.connect();
+        const wallet = window.solana;
+        const connection = new solanaWeb3.Connection(RPC);
+        const metaplex = MetaplexJs.Metaplex.make(connection).use(MetaplexJs.walletAdapter(wallet));
+
+        log(`📝 Minting NFT #${selectedNftId}...`);
+        const { nft } = await metaplex.nfts().create({
+          uri: `https://cloudflare-ipfs.com/ipfs/${CID_METADATA}/${selectedNftId}.json`,
+          sellerFeeBasisPoints: 500,
+          symbol: 'TAC-EBDI',
+        });
+        log(`✅ NFT #${selectedNftId} minteado: ${nft.address.toString()}`);
+      } catch (err) {
+        log(`❌ Error: ${err.message}`);
+      }
+    };
+
+    // Iniciar CUADRÍCULA inmediatamente
+    renderGrid();
+  </script>
+</body>
+</html>
